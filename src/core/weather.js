@@ -1,6 +1,39 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { STORE_ROOT } from './store.js'
+
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search'
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
 const TIMEOUT = 8000
+
+/** IP 定位结果缓存 24 小时，避免每次查询都打外部服务 */
+const LOCATION_CACHE = path.join(STORE_ROOT, 'location.json')
+const CACHE_TTL = 24 * 60 * 60 * 1000
+
+function readCachedLocation (file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (Date.now() - data.savedAt < CACHE_TTL) {
+      return {
+        name: data.name,
+        country: data.country ?? '',
+        admin: data.admin ?? '',
+        latitude: data.latitude,
+        longitude: data.longitude
+      }
+    }
+  } catch { /* 缓存不存在或损坏，视为未命中 */ }
+  return null
+}
+
+function writeCachedLocation (file, location) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const tmp = `${file}.tmp`
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...location, savedAt: Date.now() }, null, '\t')}\n`)
+    fs.renameSync(tmp, file)
+  } catch { /* 缓存写失败不影响主流程 */ }
+}
 
 /** WMO 天气码 → 中文描述 */
 export function describeWeatherCode (code) {
@@ -59,14 +92,20 @@ const IP_SERVICES = [
 ]
 
 /**
- * 按当前公网 IP 自动定位（无需参数）
+ * 按当前公网 IP 自动定位（结果缓存 24 小时）
  * @param {(url:string)=>Promise<object>} [fetcher] 便于测试注入
+ * @param {string} [cacheFile] 缓存文件路径，默认 ~/.eva/location.json
  */
-export async function locateByIP (fetcher = fetchJSON) {
+export async function locateByIP (fetcher = fetchJSON, cacheFile = LOCATION_CACHE) {
+  const cached = readCachedLocation(cacheFile)
+  if (cached) return cached
+
   let lastError
   for (const service of IP_SERVICES) {
     try {
-      return service.parse(await fetcher(service.url))
+      const location = service.parse(await fetcher(service.url))
+      writeCachedLocation(cacheFile, location)
+      return location
     } catch (error) {
       lastError = error
     }

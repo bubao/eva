@@ -82,7 +82,7 @@ eva cd rm <name>       # 删除指定事件；不带名字则交互选择
 
 ### weather
 
-直连 Open-Meteo（无需 API key），WMO 天气码转中文；不传城市时按公网 IP 自动定位（ip-api.com，失败回退 ipwho.is，定位结果取决于网络出口）。
+直连 Open-Meteo（无需 API key），WMO 天气码转中文；不传城市时按公网 IP 自动定位（ip-api.com，失败回退 ipwho.is，定位结果取决于网络出口），结果缓存 24 小时到 `~/.eva/location.json`，过期才重新获取。
 
 ```sh
 eva w                 # 按当前 IP 自动定位
